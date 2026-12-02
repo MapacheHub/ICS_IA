@@ -11,3 +11,6 @@ TypeScript + React Compiler 'creo'
 Onlint 'si mal no me acuerdo'
 
 Yes
+
+aparentemente este es un comando que hace lo mismo que todo lo anterior(metira, es parcialmente lo anterior, mas otras cosas)
+npx create-next-app@latest mi-primer-next --ts --tailwind --eslint --app --no-src-dir --import-alias "@/*" --use-npm --turbopack
