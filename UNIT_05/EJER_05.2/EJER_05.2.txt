@@ -1,0 +1,555 @@
+# EJER_05.2_Rutas, estilos y primera API
+
+Ampliarás la guía del centro de la práctica 1 con rutas dinámicas, un filtro guardado en la URL y una API propia, y comprobarás cada paso en el navegador. **Requisito: tener terminada la práctica 1 (o partir del zip con su solución).**
+
+**Responde a las preguntas en el archivo README.md del proyecto.**
+
+## Qué se construye
+
+Partes de la guía del centro (`/`, `/aulas`, `/sobre`) y añades un detalle por aula, un filtro por tipo y dos endpoints JSON.
+
+| Ruta | Qué muestra | Novedad |
+| --- | --- | --- |
+| `/aulas` | Listado de aulas con filtro por tipo | `searchParams`, `useRouter`, `Link` |
+| `/aulas/[id]` | Detalle de un aula | Ruta dinámica, `notFound()` |
+| `/api/aulas` | JSON con todas las aulas (`?tipo=`) | Route Handler, 200 y 400 |
+| `/api/aulas/[id]` | JSON de un aula | Route Handler dinámico, 404 |
+
+Al terminar, el proyecto tendrá esta estructura (a la derecha, qué archivos son nuevos y cuáles se modifican):
+
+```
+mi-primer-next/
+├── lib/
+│   ├── tipos.ts                  NUEVO
+│   └── datos.ts                  NUEVO
+└── app/
+    ├── api/aulas/route.ts        NUEVO
+    ├── api/aulas/[id]/route.ts   NUEVO
+    ├── aulas/page.tsx            MODIFICADO
+    ├── aulas/[id]/page.tsx       NUEVO (sustituye a [aula])
+    ├── componentes/
+    │   ├── TarjetaAula.tsx       MODIFICADO
+    │   ├── EtiquetaTipo.tsx      NUEVO
+    │   ├── FiltroTipo.tsx        NUEVO (cliente)
+    │   └── BotonFavorita.tsx     igual (cliente)
+    ├── layout.tsx                MODIFICADO
+    └── not-found.tsx             NUEVO
+```
+
+**Antes de empezar:** si en la práctica 1 hiciste la ampliación `app/aulas/[aula]/`, borra esa carpeta. Next.js no admite dos segmentos dinámicos con distinto nombre en el mismo nivel (`[aula]` y `[id]`).
+
+> **El alias `@/`.** En esta práctica importarás con `@/lib/datos` en lugar de `../../lib/datos`. El alias ya viene configurado en `tsconfig.json` (`"paths": { "@/*": ["./*"] }`) y apunta a la raíz del proyecto, porque lo creaste con `--no-src-dir`. Es solo comodidad: no cambia nada en ejecución.
+> 
+
+## Parte 1 · Datos y tipos
+
+Primero sacas los datos de la página y les das tipos, para que la lista, el detalle y la API compartan la misma fuente.
+
+**1.1** Crea la carpeta `lib/` en la raíz (al lado de `app/`) y dentro `tipos.ts`:
+
+```tsx
+export const TIPOS = ["aula", "taller", "laboratorio"] as const;
+
+export type TipoAula = (typeof TIPOS)[number];
+
+export const ETIQUETAS_TIPO: Record<TipoAula, string> = {
+  aula: "Aula",
+  taller: "Taller",
+  laboratorio: "Laboratorio",
+};
+
+export interface Aula {
+  id: number;
+  nombre: string;
+  planta: number;
+  capacidad: number;
+  tipo: TipoAula;
+}
+
+export function esTipo(valor: unknown): valor is TipoAula {
+  return (
+    typeof valor === "string" && (TIPOS as readonly string[]).includes(valor)
+  );
+}
+```
+
+`TIPOS as const` fija la lista y `(typeof TIPOS)[number]` saca de ella el tipo `"aula" | "taller" | "laboratorio"`: si añades un tipo, solo lo escribes una vez. `esTipo` es una guarda de tipos: comprueba en ejecución y, si devuelve `true`, TypeScript trata el valor como `TipoAula`.
+
+**1.2** Crea `lib/datos.ts` con cinco aulas (las tres de la práctica 1 más dos nuevas) y dos funciones de consulta:
+
+```tsx
+import type { Aula, TipoAula } from "@/lib/tipos";
+
+const aulas: Aula[] = [
+  { id: 1, nombre: "Aula 101", planta: 1, capacidad: 30, tipo: "aula" },
+  { id: 2, nombre: "Aula 204", planta: 2, capacidad: 24, tipo: "aula" },
+  { id: 3, nombre: "Taller de informática", planta: 0, capacidad: 20, tipo: "taller" },
+  { id: 4, nombre: "Laboratorio de redes", planta: 0, capacidad: 16, tipo: "laboratorio" },
+  { id: 5, nombre: "Aula 305", planta: 3, capacidad: 28, tipo: "aula" },
+];
+
+export function obtenerAulas(tipo?: TipoAula): Aula[] {
+  if (!tipo) {
+    return aulas;
+  }
+  return aulas.filter((aula) => aula.tipo === tipo);
+}
+
+export function obtenerAula(id: number): Aula | undefined {
+  return aulas.find((aula) => aula.id === id);
+}
+```
+
+**1.3** Cambia `TarjetaAula` para que reciba el aula entera en lugar de tres props sueltas, y añade el enlace al detalle con `Link`. Todavía sin estilos nuevos:
+
+```tsx
+import Link from "next/link";
+import BotonFavorita from "@/app/componentes/BotonFavorita";
+import type { Aula } from "@/lib/tipos";
+
+interface PropsTarjetaAula {
+  aula: Aula;
+}
+
+export default function TarjetaAula({ aula }: PropsTarjetaAula) {
+  return (
+    <article className="rounded-lg border border-zinc-300 bg-white p-4">
+      <h2 className="text-xl font-semibold">
+        <Link href={`/aulas/${aula.id}`}>{aula.nombre}</Link>
+      </h2>
+      <p>
+        Planta {aula.planta} · Capacidad: {aula.capacidad} personas
+      </p>
+      <BotonFavorita />
+    </article>
+  );
+}
+```
+
+**1.4** En `app/aulas/page.tsx` borra el array local y usa los datos de `lib/`:
+
+```tsx
+import TarjetaAula from "@/app/componentes/TarjetaAula";
+import { obtenerAulas } from "@/lib/datos";
+
+export default function PaginaAulas() {
+  const aulas = obtenerAulas();
+
+  return (
+    <>
+      <h1 className="mb-4 text-3xl font-bold">Aulas</h1>
+      <ul className="grid gap-4">
+        {aulas.map((aula) => (
+          <li key={aula.id}>
+            <TarjetaAula aula={aula} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+```
+
+**Comprueba:** `npm run dev`, abre `/aulas` y verifica que salen las cinco aulas. Los nombres son ahora enlaces, aunque todavía llevan a un 404.
+
+## Parte 2 · Ruta dinámica y página 404
+
+Una sola carpeta `[id]` sirve para todas las aulas; si el id no existe, la página responde con un 404 de verdad.
+
+**2.1** Crea `app/aulas/[id]/page.tsx`. En Next.js 16 `params` es una promesa y el id llega siempre como texto:
+
+```tsx
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { obtenerAula } from "@/lib/datos";
+
+interface PropsPaginaDetalleAula {
+  params: Promise<{ id: string }>;
+}
+
+export default async function PaginaDetalleAula({
+  params,
+}: PropsPaginaDetalleAula) {
+  const { id } = await params;
+  const aula = obtenerAula(Number(id));
+
+  if (!aula) {
+    notFound();
+  }
+
+  return (
+    <>
+      <h1 className="mb-2 text-3xl font-bold">{aula.nombre}</h1>
+      <dl className="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <dt className="font-medium">Planta</dt>
+        <dd>{aula.planta}</dd>
+        <dt className="font-medium">Capacidad</dt>
+        <dd>{aula.capacidad} personas</dd>
+      </dl>
+      <Link href="/aulas" className="underline underline-offset-4">
+        Volver a las aulas
+      </Link>
+    </>
+  );
+}
+```
+
+Fijándote en el código: `Number(id)` convierte el texto a número (con `"abc"` da `NaN`, y ningún aula tiene ese id). `notFound()` interrumpe la función; por eso, después del `if`, TypeScript sabe que `aula` ya no es `undefined`. El `<dl>` es la etiqueta semántica para pares término-valor.
+
+**2.2** Crea `app/not-found.tsx`. Es un archivo especial: Next.js lo muestra cuando se llama a `notFound()` o cuando la URL no coincide con ninguna ruta.
+
+```tsx
+import Link from "next/link";
+
+export default function NoEncontrada() {
+  return (
+    <>
+      <h1 className="mb-4 text-3xl font-bold">Página no encontrada</h1>
+      <p className="mb-4">La dirección que has escrito no existe.</p>
+      <Link href="/aulas" className="underline underline-offset-4">
+        Volver a las aulas
+      </Link>
+    </>
+  );
+}
+```
+
+**2.3** Prueba en el navegador estas direcciones y apunta en la hoja de respuestas qué ves y qué código HTTP devuelve cada una (pestaña Red de las herramientas de desarrollo, columna Estado):
+
+- `/aulas/3`
+- `/aulas/99`
+- `/aulas/abc`
+- `/materiales` (una ruta que no has creado)
+
+**2.4** Navegación con `Link`: entra en `/aulas`, haz clic en un aula y vuelve con el enlace. Abre la pestaña Red y fíjate en que no se recarga la página completa (no aparece un nuevo documento HTML). Ahora cambia temporalmente el `Link` de `TarjetaAula` por `<a href=...>` y repite: verás la diferencia. Deja otra vez `Link`.
+
+## Parte 3 · Filtro en la URL
+
+El filtro por tipo vivirá en la URL (`/aulas?tipo=taller`). Una página de servidor la lee con `searchParams`; el desplegable es un componente de cliente que cambia la URL con `useRouter`.
+
+**3.1** Crea `app/componentes/FiltroTipo.tsx`:
+
+```tsx
+"use client";
+
+import type { ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { ETIQUETAS_TIPO, TIPOS, type TipoAula } from "@/lib/tipos";
+
+interface PropsFiltroTipo {
+  actual?: TipoAula;
+}
+
+export default function FiltroTipo({ actual }: PropsFiltroTipo) {
+  const router = useRouter();
+
+  function manejarCambio(e: ChangeEvent<HTMLSelectElement>) {
+    const valor = e.target.value;
+    router.push(valor ? `/aulas?tipo=${valor}` : "/aulas");
+  }
+
+  return (
+    <div className="mb-6 flex items-center gap-2">
+      <label htmlFor="filtro-tipo" className="font-medium">
+        Tipo
+      </label>
+      <select
+        id="filtro-tipo"
+        value={actual ?? ""}
+        onChange={manejarCambio}
+        className="rounded border border-zinc-300 bg-white px-2 py-1"
+      >
+        <option value="">Todos</option>
+        {TIPOS.map((tipo) => (
+          <option key={tipo} value={tipo}>
+            {ETIQUETAS_TIPO[tipo]}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+```
+
+Observa tres detalles: `useRouter` se importa de `next/navigation` (no de `next/router`), el archivo empieza por `"use client"` porque usa un hook y un manejador de eventos, y el `<label>` está vinculado al `<select>` con `htmlFor` e `id` (lo necesitarás en la parte 4).
+
+**3.2** Amplía `app/aulas/page.tsx` para leer el filtro:
+
+```tsx
+import FiltroTipo from "@/app/componentes/FiltroTipo";
+import TarjetaAula from "@/app/componentes/TarjetaAula";
+import { obtenerAulas } from "@/lib/datos";
+import { esTipo } from "@/lib/tipos";
+
+interface PropsPaginaAulas {
+  searchParams: Promise<{ tipo?: string | string[] }>;
+}
+
+export default async function PaginaAulas({ searchParams }: PropsPaginaAulas) {
+  const { tipo } = await searchParams;
+  const tipoFiltro = esTipo(tipo) ? tipo : undefined;
+  const aulas = obtenerAulas(tipoFiltro);
+
+  return (
+    <>
+      <h1 className="mb-4 text-3xl font-bold">Aulas</h1>
+      <FiltroTipo actual={tipoFiltro} />
+      <p className="mb-4 text-sm text-zinc-600">
+        {aulas.length} {aulas.length === 1 ? "resultado" : "resultados"}
+      </p>
+      <ul className="grid gap-4">
+        {aulas.map((aula) => (
+          <li key={aula.id}>
+            <TarjetaAula aula={aula} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+```
+
+`searchParams` es una promesa y cada valor puede ser texto, una lista (si la URL repite el parámetro) o no existir. Por eso el tipo es `string | string[] | undefined` y no se usa `as TipoAula`: `esTipo` comprueba de verdad y descarta todo lo que no sea uno de los tres tipos.
+
+**3.3** Prueba estas URL y anota en la hoja cuántas aulas salen:
+
+- `/aulas?tipo=taller`
+- `/aulas?tipo=otra`
+- `/aulas?tipo=taller&tipo=aula`
+
+Cambia el desplegable y observa la barra de direcciones. Después pulsa el botón Atrás del navegador: el filtro anterior vuelve solo, porque era una URL.
+
+**3.4** Marca como favoritas `Aula 101` y `Taller de informática`. Filtra por `Taller`, vuelve a `Todos` y anota qué botones siguen marcados. Después filtra por `Aula` y vuelve a mirar el taller. Explica la diferencia: el estado de `BotonFavorita` vive en el navegador, dentro de cada componente, y desaparece cuando el componente deja de mostrarse.
+
+## Parte 4 · Estilos y accesibilidad
+
+Añades una etiqueta de color por tipo, haces la web usable con teclado y mides el resultado con Lighthouse.
+
+**4.1** Crea `app/componentes/EtiquetaTipo.tsx`. Cada tipo tiene sus clases completas en un `Record`:
+
+```tsx
+import { ETIQUETAS_TIPO, type TipoAula } from "@/lib/tipos";
+
+const CLASES_TIPO: Record<TipoAula, string> = {
+  aula: "bg-blue-100 text-blue-900",
+  taller: "bg-amber-100 text-amber-900",
+  laboratorio: "bg-violet-100 text-violet-900",
+};
+
+interface PropsEtiquetaTipo {
+  tipo: TipoAula;
+}
+
+export default function EtiquetaTipo({ tipo }: PropsEtiquetaTipo) {
+  return (
+    <span
+      className={`inline-block rounded px-2 py-0.5 text-sm font-medium ${CLASES_TIPO[tipo]}`}
+    >
+      {ETIQUETAS_TIPO[tipo]}
+    </span>
+  );
+}
+```
+
+El color no es la única pista: la etiqueta también escribe el nombre del tipo, así que se entiende sin distinguir colores.
+
+**4.2** Usa la etiqueta. En `TarjetaAula` (junto al título) y en `app/aulas/[id]/page.tsx` (debajo del `<h1>`):
+
+```tsx
+// TarjetaAula.tsx
+import EtiquetaTipo from "@/app/componentes/EtiquetaTipo";
+
+<div className="flex items-center justify-between gap-2">
+  <h2 className="text-xl font-semibold">
+    <Link href={`/aulas/${aula.id}`}>{aula.nombre}</Link>
+  </h2>
+  <EtiquetaTipo tipo={aula.tipo} />
+</div>
+
+// app/aulas/[id]/page.tsx
+<p className="mb-4">
+  <EtiquetaTipo tipo={aula.tipo} />
+</p>
+```
+
+**4.3** Experimento. En `EtiquetaTipo`, sustituye temporalmente `CLASES_TIPO[tipo]` por una clase construida con una variable, por ejemplo:
+
+```tsx
+const color = tipo === "aula" ? "blue" : tipo === "taller" ? "amber" : "violet";
+// ...
+className={`... bg-${color}-100 text-${color}-900`}
+```
+
+Guarda, mira el resultado y anota qué ocurre y por qué. Después revierte al `Record`. (Pista: Tailwind busca en tu código clases escritas enteras; una clase que se forma al ejecutar no aparece en el código.)
+
+**4.4** Accesibilidad en `app/layout.tsx`. Añade un enlace para saltar la cabecera, justo después de abrir `<body>`, y un `id` en el `<main>`:
+
+```tsx
+<body className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
+  <a
+    href="#contenido"
+    className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-white focus:px-3 focus:py-2 focus:text-zinc-900"
+  >
+    Saltar al contenido
+  </a>
+  {/* header ... */}
+  <main id="contenido" className="mx-auto w-full max-w-3xl flex-1 px-6 py-8">
+    {children}
+  </main>
+```
+
+`sr-only` oculta el enlace a la vista pero no a los lectores de pantalla; al recibir el foco con el tabulador, `focus:not-sr-only` lo muestra. Prueba: recarga `/aulas`, pulsa `Tab` una vez y verifica que aparece «Saltar al contenido»; pulsa `Enter` y comprueba que el foco salta al contenido.
+
+**4.5** Foco visible. Añade a los `Link` de la cabecera y de las tarjetas una clase de foco, por ejemplo:
+
+```tsx
+className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+```
+
+(En la cabecera, que tiene fondo oscuro, usa `focus-visible:outline-white`.) Recorre toda la página solo con `Tab` y `Mayús+Tab`: en cada momento debes saber dónde está el foco.
+
+**4.6** Lighthouse. Para medir de verdad, no uses `npm run dev`:
+
+1. Ejecuta `npm run build` y `npm run start`.
+2. Abre `http://localhost:3000/aulas` en Chrome, abre las herramientas de desarrollo y ve a la pestaña Lighthouse.
+3. Marca solo la categoría Accesibilidad, modo escritorio, y pulsa Analizar.
+4. Apunta la puntuación en la hoja de respuestas. Repite para `/aulas/3`.
+
+Si Lighthouse señala algún fallo (por ejemplo, un contraste insuficiente o un `label` sin enlazar), corrígelo y vuelve a medir; anota qué cambiaste.
+
+## Parte 5 · Route Handlers y curl
+
+Un Route Handler es un archivo `route.ts` que responde a peticiones HTTP sin pintar ninguna página. Crearás dos y los probarás desde la terminal.
+
+**5.1** Crea `app/api/aulas/route.ts`. Acepta `?tipo=` y responde 400 si el tipo no es válido:
+
+```tsx
+import { NextResponse } from "next/server";
+import { obtenerAulas } from "@/lib/datos";
+import { esTipo } from "@/lib/tipos";
+
+export async function GET(peticion: Request) {
+  const { searchParams } = new URL(peticion.url);
+  const tipo = searchParams.get("tipo");
+
+  if (tipo !== null && !esTipo(tipo)) {
+    return NextResponse.json(
+      { error: `Tipo no válido:${tipo}` },
+      { status: 400 },
+    );
+  }
+
+  return NextResponse.json(obtenerAulas(tipo ?? undefined));
+}
+```
+
+La función se llama `GET` porque el nombre del método HTTP es el nombre de la función. Aquí `searchParams.get` devuelve `null` si el parámetro no existe, y por eso se compara con `null` y no con `undefined`.
+
+**5.2** Crea `app/api/aulas/[id]/route.ts`. También aquí `params` es una promesa:
+
+```tsx
+import { NextResponse } from "next/server";
+import { obtenerAula } from "@/lib/datos";
+
+interface PropsRutaAula {
+  params: Promise<{ id: string }>;
+}
+
+export async function GET(_peticion: Request, { params }: PropsRutaAula) {
+  const { id } = await params;
+  const aula = obtenerAula(Number(id));
+
+  if (!aula) {
+    return NextResponse.json(
+      { error: `No existe el aula${id}` },
+      { status: 404 },
+    );
+  }
+
+  return NextResponse.json(aula);
+}
+```
+
+El guion bajo en `_peticion` indica que el parámetro es obligatorio por posición pero no se usa.
+
+**5.3** Con el servidor en marcha, prueba cada endpoint en la terminal. La opción `-i` muestra la línea de estado y las cabeceras:
+
+```bash
+curl -i http://localhost:3000/api/aulas
+curl -i "http://localhost:3000/api/aulas?tipo=taller"
+curl -i "http://localhost:3000/api/aulas?tipo=otra"
+curl -i http://localhost:3000/api/aulas/2
+curl -i http://localhost:3000/api/aulas/99
+```
+
+Anota en la hoja el código de estado y el cuerpo de cada respuesta. Las comillas de las URL con `?` no son opcionales en muchas terminales.
+
+**5.4** Una pregunta de diseño: tu página `/aulas` es de servidor y los datos están en `lib/datos.ts`. ¿Por qué `PaginaAulas` llama directamente a `obtenerAulas()` en lugar de hacer `fetch("/api/aulas")` a la API que acabas de crear? Responde en la hoja.
+
+## Parte 6 · Predecir y compilar
+
+Antes de ejecutar nada, rellena en la hoja de respuestas la columna «Predicción» de la tabla de rutas: para cada una, ○ (estática, se genera al compilar) o ƒ (dinámica, se genera en cada petición). Recuerda las tres causas de que una ruta sea dinámica: leer `searchParams`, `cookies()` o `headers()`; tener un segmento `[id]` sin `generateStaticParams`; o declarar `force-dynamic`.
+
+Después ejecuta:
+
+```bash
+npm run build
+```
+
+Lee la tabla `Route (app)` de la salida, apunta el resultado real en la columna «Real» y, si alguna predicción falló, escribe por qué. Por último ejecuta `npx tsc --noEmit` y `npx eslint`: ninguno debe mostrar errores.
+
+Entrega: la hoja de respuestas rellena y la carpeta del proyecto comprimida **sin** `node_modules` ni `.next`.
+
+## Hoja de respuestas
+
+**A. Direcciones del navegador (partes 2 y 3)**
+
+| URL | Qué se ve | Código HTTP |
+| --- | --- | --- |
+| `/aulas/3` |  |  |
+| `/aulas/99` |  |  |
+| `/aulas/abc` |  |  |
+| `/materiales` |  |  |
+| `/aulas?tipo=taller` |  |  |
+| `/aulas?tipo=otra` |  |  |
+| `/aulas?tipo=taller&tipo=aula` |  |  |
+
+**B. Peticiones con curl (parte 5)**
+
+| Orden | Código | Cuerpo de la respuesta |
+| --- | --- | --- |
+| `/api/aulas` |  |  |
+| `/api/aulas?tipo=taller` |  |  |
+| `/api/aulas?tipo=otra` |  |  |
+| `/api/aulas/2` |  |  |
+| `/api/aulas/99` |  |  |
+
+**C. Predicción de ○ / ƒ (parte 6)**
+
+| Ruta | Predicción | Real | Motivo |
+| --- | --- | --- | --- |
+| `/` |  |  |  |
+| `/sobre` |  |  |  |
+| `/aulas` |  |  |  |
+| `/aulas/[id]` |  |  |  |
+| `/api/aulas` |  |  |  |
+| `/api/aulas/[id]` |  |  |  |
+
+**D. Lighthouse, accesibilidad (parte 4)**
+
+| Página | Puntuación inicial | Qué corregiste | Puntuación final |
+| --- | --- | --- | --- |
+| `/aulas` |  |  |  |
+| `/aulas/3` |  |  |  |
+
+**E. Preguntas**
+
+1. Al cambiar el desplegable, ¿por qué el filtro se guarda en la URL en lugar de en un `useState`? Da dos ventajas.
+2. ¿Por qué `FiltroTipo` necesita `"use client"` y `PaginaAulas` no? ¿Sigue siendo `PaginaAulas` de servidor aunque contenga a `FiltroTipo`?
+3. En el experimento 4.3, ¿qué ocurrió con las etiquetas y por qué? ¿Por qué resuelve el problema un `Record<TipoAula, string>` con las clases escritas enteras?
+4. Si añadieras un cuarto tipo, `"sala"`, a `TIPOS`, ¿qué te avisaría el compilador de que falta en `EtiquetaTipo` y en `ETIQUETAS_TIPO`?
+5. ¿Por qué `esTipo` es mejor que escribir `tipo as TipoAula`?
+6. ¿Qué diferencia ves entre `<Link>` y `<a>` al navegar entre aulas?
+7. ¿Por qué `PaginaAulas` no hace `fetch("/api/aulas")` a la API que has creado?
+8. ¿Qué aporta el enlace «Saltar al contenido» y a quién beneficia?
+9. ¿Por qué `/aulas/99` devuelve un 404 de verdad y no una página con el texto «no existe» y código 200?
