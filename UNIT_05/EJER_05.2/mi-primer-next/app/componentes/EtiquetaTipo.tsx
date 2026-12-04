@@ -6,6 +6,8 @@ const CLASES_TIPO: Record<TipoAula, string> = {
     laboratorio: "bg-violet-100 text-violet-900",
 };
 
+const color = tipo === "aula" ? "blue" : tipo === "taller" ? "amber" : "violet";
+
 interface PropsEtiquetaTipo {
     tipo: TipoAula;
 }
@@ -13,7 +15,8 @@ interface PropsEtiquetaTipo {
 export default function EtiquetaTipo({ tipo }: PropsEtiquetaTipo) {
     return (
         <span
-        className={`inline-block rounded px-2 py-0.5 text-sm font-medium ${CLASES_TIPO[tipo]}`}
+        // className={`inline-block rounded px-2 py-0.5 text-sm font-medium ${CLASES_TIPO[tipo]}`}
+        className={`... bg-${color}-100 text-${color}-900`}
         >
         {ETIQUETAS_TIPO[tipo]}
         </span>
