@@ -152,6 +152,7 @@ Nombre y grupo: Jorge Camblor de Dios           ICS-IA            2º DAW
 
 3. En el experimento 4.3, ¿qué ocurrió con las etiquetas y por qué? ¿Por qué resuelve el problema un `Record<TipoAula, string>` con las clases escritas enteras?
 
+Cambio como se aplica el color a las paginas y realmente no hubo ningun cambio. porque de la otra forma tiene que cargar las diferentes funciones siempre, con esto ya carga individualmente lo que tiene que cargar
 
 
 4. Si añadieras un cuarto tipo, `"sala"`, a `TIPOS`, ¿qué te avisaría el compilador de que falta en `EtiquetaTipo` y en `ETIQUETAS_TIPO`?
